@@ -1,7 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, Eye, Heart, MessageCircle, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Eye,
+  Heart,
+  MessageCircle,
+  RefreshCw,
+  Target,
+  Volume2,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
@@ -18,6 +29,9 @@ type ApiError = {
   error: string;
 };
 
+const DEFAULT_TARGET = 10_000;
+let sharedAudioContext: AudioContext | null = null;
+
 async function getReelStats(username: string, shortcode: string): Promise<ReelStatsResponse> {
   const response = await fetch(
     `/api/reel?username=${encodeURIComponent(username)}&shortcode=${encodeURIComponent(shortcode)}`,
@@ -29,6 +43,146 @@ async function getReelStats(username: string, shortcode: string): Promise<ReelSt
   }
 
   return body as ReelStatsResponse;
+}
+
+function targetStorageKey(username: string, shortcode: string) {
+  return `reel-target:${username}:${shortcode}`;
+}
+
+async function getAudioContext() {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  sharedAudioContext ??= new AudioContext();
+
+  if (sharedAudioContext.state === "suspended") {
+    await sharedAudioContext.resume();
+  }
+
+  return sharedAudioContext;
+}
+
+async function playCelebrationSound() {
+  const audio = await getAudioContext();
+  const master = audio.createGain();
+  const compressor = audio.createDynamicsCompressor();
+
+  master.gain.setValueAtTime(0.0001, audio.currentTime);
+  master.gain.exponentialRampToValueAtTime(0.55, audio.currentTime + 0.03);
+  master.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 1.7);
+  master.connect(compressor);
+  compressor.connect(audio.destination);
+
+  [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((frequency, index) => {
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    const start = audio.currentTime + index * 0.1;
+
+    oscillator.type = "square";
+    oscillator.frequency.setValueAtTime(frequency, start);
+    oscillator.frequency.exponentialRampToValueAtTime(frequency * 1.12, start + 0.18);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.42, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+    oscillator.connect(gain);
+    gain.connect(master);
+    oscillator.start(start);
+    oscillator.stop(start + 0.45);
+  });
+
+  const bufferSize = audio.sampleRate * 0.28;
+  const noiseBuffer = audio.createBuffer(1, bufferSize, audio.sampleRate);
+  const noiseData = noiseBuffer.getChannelData(0);
+
+  for (let index = 0; index < bufferSize; index += 1) {
+    noiseData[index] = (Math.random() * 2 - 1) * (1 - index / bufferSize);
+  }
+
+  const noise = audio.createBufferSource();
+  const noiseGain = audio.createGain();
+
+  noise.buffer = noiseBuffer;
+  noiseGain.gain.setValueAtTime(0.18, audio.currentTime + 0.05);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.35);
+  noise.connect(noiseGain);
+  noiseGain.connect(master);
+  noise.start(audio.currentTime + 0.05);
+}
+
+function CelebrationOverlay({
+  target,
+  onDismiss,
+}: {
+  target: number;
+  onDismiss: () => void;
+}) {
+  const confetti = useMemo(
+    () =>
+      Array.from({ length: 30 }, (_, index) => ({
+        id: index,
+        left: `${8 + ((index * 29) % 84)}%`,
+        delay: (index % 10) * 0.04,
+        rotation: (index * 47) % 180,
+      })),
+    [],
+  );
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 grid place-items-center overflow-hidden bg-black/35 backdrop-blur-[2px]"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+    >
+      {confetti.map((piece) => (
+        <motion.span
+          key={piece.id}
+          className="absolute top-[-10%] h-3 w-8 rounded-full bg-pink-300 shadow-lg shadow-pink-500/30"
+          style={{ left: piece.left, rotate: piece.rotation }}
+          initial={{ y: "-10vh", opacity: 0 }}
+          animate={{ y: "115vh", opacity: [0, 1, 1, 0] }}
+          transition={{ duration: 1.8, delay: piece.delay, ease: "easeOut" }}
+        />
+      ))}
+
+      <motion.div
+        className="relative mx-6 rounded-[2rem] border border-white/15 bg-neutral-950/85 px-8 py-10 text-center shadow-2xl shadow-pink-500/30"
+        initial={{ scale: 0.78, rotate: -4 }}
+        animate={{ scale: 1, rotate: 0 }}
+        exit={{ scale: 0.92, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 220, damping: 16 }}
+      >
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="absolute right-4 top-4 rounded-full border border-white/10 bg-white/10 p-2 text-white transition hover:bg-white/20"
+          aria-label="Dismiss celebration"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <p className="text-sm font-semibold uppercase tracking-[0.45em] text-pink-200">
+          Target hit
+        </p>
+        <h2
+          className="mt-4 text-6xl font-black uppercase tracking-tight text-white sm:text-8xl"
+          style={{
+            textShadow:
+              "4px 4px 0 #ff3a8c, -4px -3px 0 #8b5cf6, 0 0 34px rgba(255,58,140,0.55)",
+          }}
+        >
+          Goal Reached
+        </h2>
+        <p className="mt-5 text-lg text-neutral-300">
+          You crossed {wholeNumber.format(target)} views.
+        </p>
+        <p className="mt-3 text-xs text-neutral-500">This will close automatically.</p>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+declare global {
+  interface Window {
+    webkitAudioContext?: typeof AudioContext;
+  }
 }
 
 function ViewsChart({ values }: { values: number[] }) {
@@ -167,6 +321,11 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
   const [history, setHistory] = useState<number[]>([]);
   const [baseline, setBaseline] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [target, setTarget] = useState(DEFAULT_TARGET);
+  const [targetDraft, setTargetDraft] = useState(String(DEFAULT_TARGET));
+  const [hasCelebrated, setHasCelebrated] = useState(false);
+  const [showCelebration, setShowCelebration] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
 
   const query = useQuery({
     queryKey: ["reel", username, shortcode],
@@ -180,6 +339,16 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
   }, []);
 
   useEffect(() => {
+    const saved = window.localStorage.getItem(targetStorageKey(username, shortcode));
+    const savedTarget = saved ? Number(saved) : DEFAULT_TARGET;
+
+    const nextTarget = Number.isFinite(savedTarget) && savedTarget > 0 ? savedTarget : DEFAULT_TARGET;
+
+    setTarget(nextTarget);
+    setTargetDraft(String(nextTarget));
+  }, [shortcode, username]);
+
+  useEffect(() => {
     if (!query.data) {
       return;
     }
@@ -187,6 +356,46 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
     setBaseline((current) => current ?? query.data.playCount);
     setHistory((current) => [...current, query.data.playCount].slice(-30));
   }, [query.data?.fetchedAt, query.data]);
+
+  useEffect(() => {
+    if (!query.data || hasCelebrated || query.data.playCount < target) {
+      return;
+    }
+
+    setHasCelebrated(true);
+    setShowCelebration(true);
+
+    if (soundEnabled) {
+      void playCelebrationSound().catch(() => setSoundEnabled(false));
+    }
+  }, [hasCelebrated, query.data, soundEnabled, target]);
+
+  useEffect(() => {
+    if (!showCelebration) {
+      return;
+    }
+
+    const timeout = window.setTimeout(() => setShowCelebration(false), 2_500);
+    return () => window.clearTimeout(timeout);
+  }, [showCelebration]);
+
+  function commitTarget() {
+    const parsed = Number(targetDraft);
+    const normalized = Math.max(1, Math.round(parsed || DEFAULT_TARGET));
+
+    setTarget(normalized);
+    setTargetDraft(String(normalized));
+    setHasCelebrated(false);
+    window.localStorage.setItem(targetStorageKey(username, shortcode), String(normalized));
+  }
+
+  function enableSound() {
+    void playCelebrationSound()
+      .then(() => {
+      setSoundEnabled(true);
+      })
+      .catch(() => setSoundEnabled(false));
+  }
 
   if (query.isLoading) {
     return (
@@ -238,6 +447,12 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
 
   return (
     <main className="relative min-h-screen overflow-hidden px-5 py-8 sm:px-8 lg:px-12">
+      <AnimatePresence>
+        {showCelebration ? (
+          <CelebrationOverlay target={target} onDismiss={() => setShowCelebration(false)} />
+        ) : null}
+      </AnimatePresence>
+
       <div className="absolute left-1/2 top-1/4 h-96 w-96 -translate-x-1/2 rounded-full bg-pink-500/20 blur-3xl" />
       <div className="absolute bottom-0 right-0 h-96 w-96 rounded-full bg-purple-500/10 blur-3xl" />
 
@@ -268,6 +483,43 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
                 <h1 className="mt-4 text-7xl font-semibold leading-none sm:text-8xl lg:text-[11rem]">
                   <AnimatedNumber value={data.playCount} />
                 </h1>
+              </div>
+
+              <div className="mx-auto mt-8 flex max-w-2xl flex-col gap-3 rounded-[2rem] border border-pink-300/20 bg-pink-500/10 p-4 lg:flex-row lg:items-center lg:justify-between">
+                <label className="flex items-center gap-3 text-sm font-medium text-pink-100">
+                  <span className="grid h-10 w-10 place-items-center rounded-full bg-pink-400/15 text-pink-200">
+                    <Target className="h-5 w-5" />
+                  </span>
+                  Celebration target
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    step={100}
+                    value={targetDraft}
+                    onBlur={commitTarget}
+                    onChange={(event) => setTargetDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.currentTarget.blur();
+                      }
+                    }}
+                    disabled={showCelebration}
+                    className="h-11 w-36 rounded-full border border-white/10 bg-black/30 px-4 text-right text-sm font-semibold text-white outline-none transition focus:border-pink-300"
+                    aria-label="Celebration target view count"
+                  />
+                  <span className="text-sm text-neutral-400">views</span>
+                  <button
+                    type="button"
+                    onClick={enableSound}
+                    disabled={showCelebration}
+                    className="ml-2 inline-flex h-11 items-center gap-2 rounded-full border border-white/10 bg-black/30 px-4 text-sm font-semibold text-white transition hover:border-pink-300/60 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                    {soundEnabled ? "Sound on" : "Enable sound"}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-10 grid gap-4 md:grid-cols-3">
