@@ -2,12 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft, Eye, Heart, MessageCircle, RefreshCw } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { PageTransition } from "@/components/PageTransition";
-import { compactNumber, proxiedImageUrl, timeAgo, wholeNumber } from "@/lib/format";
+import { compactNumber, timeAgo, wholeNumber } from "@/lib/format";
 import type { ReelStatsResponse } from "@/lib/types";
 
 type LiveCounterProps = {
@@ -32,40 +31,134 @@ async function getReelStats(username: string, shortcode: string): Promise<ReelSt
   return body as ReelStatsResponse;
 }
 
-function Sparkline({ values }: { values: number[] }) {
-  const points = useMemo(() => {
+function ViewsChart({ values }: { values: number[] }) {
+  const chart = useMemo(() => {
+    const width = 760;
+    const height = 320;
+    const padding = { top: 24, right: 28, bottom: 54, left: 86 };
+
     if (values.length < 2) {
-      return "";
+      return { width, height, padding, points: "", yTicks: [] as number[] };
     }
 
     const min = Math.min(...values);
     const max = Math.max(...values);
     const range = Math.max(1, max - min);
+    const plotWidth = width - padding.left - padding.right;
+    const plotHeight = height - padding.top - padding.bottom;
+    const yTicks = Array.from(new Set([max, Math.round(min + range / 2), min]));
 
-    return values
+    const points = values
       .map((value, index) => {
-        const x = (index / (values.length - 1)) * 100;
-        const y = 36 - ((value - min) / range) * 32;
+        const x = padding.left + (index / (values.length - 1)) * plotWidth;
+        const y = padding.top + (1 - (value - min) / range) * plotHeight;
         return `${x},${y}`;
       })
       .join(" ");
+
+    return { width, height, padding, points, yTicks };
   }, [values]);
 
-  if (!points) {
-    return <div className="h-12 rounded-2xl bg-white/[0.04]" />;
+  if (!chart.points) {
+    return (
+      <div className="grid h-80 place-items-center rounded-[2rem] border border-white/10 bg-black/20 text-sm text-neutral-500">
+        Waiting for another poll to draw the chart.
+      </div>
+    );
   }
 
   return (
-    <svg viewBox="0 0 100 40" className="h-12 w-full overflow-visible">
+    <svg
+      viewBox={`0 0 ${chart.width} ${chart.height}`}
+      className="h-[22rem] w-full overflow-visible"
+      role="img"
+      aria-label="View count history chart"
+    >
+      <defs>
+        <linearGradient id="viewsGradient" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0%" stopColor="#f472b6" />
+          <stop offset="100%" stopColor="#c084fc" />
+        </linearGradient>
+      </defs>
+
+      {chart.yTicks.map((tick, index) => {
+        const y =
+          chart.padding.top +
+          (1 - (tick - Math.min(...values)) / Math.max(1, Math.max(...values) - Math.min(...values))) *
+            (chart.height - chart.padding.top - chart.padding.bottom);
+
+        return (
+          <g key={`${tick}-${index}`}>
+            <line
+              x1={chart.padding.left}
+              x2={chart.width - chart.padding.right}
+              y1={y}
+              y2={y}
+              className="stroke-white/10"
+            />
+            <text x={chart.padding.left - 14} y={y + 4} textAnchor="end" className="fill-neutral-400 text-xs">
+              {compactNumber.format(tick)}
+            </text>
+          </g>
+        );
+      })}
+
+      <line
+        x1={chart.padding.left}
+        x2={chart.padding.left}
+        y1={chart.padding.top}
+        y2={chart.height - chart.padding.bottom}
+        className="stroke-white/20"
+      />
+      <line
+        x1={chart.padding.left}
+        x2={chart.width - chart.padding.right}
+        y1={chart.height - chart.padding.bottom}
+        y2={chart.height - chart.padding.bottom}
+        className="stroke-white/20"
+      />
+
+      <text
+        x={26}
+        y={chart.height / 2}
+        textAnchor="middle"
+        transform={`rotate(-90 26 ${chart.height / 2})`}
+        className="fill-neutral-400 text-xs font-medium uppercase tracking-[0.2em]"
+      >
+        Views
+      </text>
+      <text
+        x={chart.width / 2}
+        y={chart.height - 10}
+        textAnchor="middle"
+        className="fill-neutral-400 text-xs font-medium uppercase tracking-[0.2em]"
+      >
+        Time
+      </text>
+      <text x={chart.padding.left} y={chart.height - 30} className="fill-neutral-500 text-xs">
+        Older
+      </text>
+      <text
+        x={chart.width - chart.padding.right}
+        y={chart.height - 30}
+        textAnchor="end"
+        className="fill-neutral-500 text-xs"
+      >
+        Now
+      </text>
+
       <polyline
-        points={points}
+        points={chart.points}
         fill="none"
-        stroke="currentColor"
+        stroke="url(#viewsGradient)"
         strokeLinecap="round"
         strokeLinejoin="round"
-        strokeWidth="3"
-        className="text-pink-300"
+        strokeWidth="5"
       />
+      {chart.points.split(" ").map((point, index) => {
+        const [x, y] = point.split(",");
+        return <circle key={index} cx={x} cy={y} r="4" className="fill-pink-200" />;
+      })}
     </svg>
   );
 }
@@ -141,7 +234,6 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
   }
 
   const data = query.data;
-  const { reel } = data;
   const delta = baseline === null ? 0 : Math.max(0, data.playCount - baseline);
 
   return (
@@ -159,24 +251,7 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
             Back to @{username}
           </Link>
 
-          <section className="mt-8 grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
-            <div className="overflow-hidden rounded-[2.5rem] border border-white/10 bg-white/[0.04] p-3 shadow-2xl shadow-black/30">
-              <div className="relative aspect-[9/14] overflow-hidden rounded-[2rem] bg-neutral-900">
-                <Image
-                  src={proxiedImageUrl(reel.thumbnailUrl)}
-                  alt={reel.caption || `Instagram reel ${reel.shortcode}`}
-                  fill
-                  sizes="(min-width: 1024px) 40vw, 100vw"
-                  className="object-cover"
-                  priority
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
-                <p className="absolute bottom-5 left-5 right-5 line-clamp-3 text-sm leading-6 text-white/85">
-                  {reel.caption || "No caption available"}
-                </p>
-              </div>
-            </div>
-
+          <section className="mt-8">
             <div className="rounded-[2.5rem] border border-white/10 bg-white/[0.055] p-6 shadow-2xl shadow-pink-500/10 backdrop-blur sm:p-10">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="inline-flex items-center gap-2 rounded-full bg-emerald-400/10 px-3 py-1.5 text-sm font-medium text-emerald-200">
@@ -188,13 +263,15 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
                 </p>
               </div>
 
-              <p className="mt-10 text-sm uppercase tracking-[0.35em] text-pink-300">Views</p>
-              <h1 className="mt-4 text-6xl font-semibold leading-none sm:text-8xl lg:text-9xl">
-                <AnimatedNumber value={data.playCount} />
-              </h1>
+              <div className="mt-10 text-center">
+                <p className="text-sm uppercase tracking-[0.35em] text-pink-300">Views</p>
+                <h1 className="mt-4 text-7xl font-semibold leading-none sm:text-8xl lg:text-[11rem]">
+                  <AnimatedNumber value={data.playCount} />
+                </h1>
+              </div>
 
-              <div className="mt-8 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-3xl bg-black/20 p-4">
+              <div className="mt-10 grid gap-4 md:grid-cols-3">
+                <div className="rounded-3xl border border-white/10 bg-black/20 p-5">
                   <p className="flex items-center gap-2 text-sm text-neutral-400">
                     <Eye className="h-4 w-4 text-pink-300" />
                     Since opened
@@ -203,16 +280,16 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
                     +{wholeNumber.format(delta)}
                   </p>
                 </div>
-                <div className="rounded-3xl bg-black/20 p-4">
+                <div className="rounded-3xl border border-white/10 bg-black/20 p-5">
                   <p className="flex items-center gap-2 text-sm text-neutral-400">
                     <Heart className="h-4 w-4 text-pink-300" />
                     Likes
                   </p>
                   <p className="mt-2 text-2xl font-semibold text-white">
-                    {compactNumber.format(data.likeCount)}
+                    {data.likeCount === null ? "Unavailable" : compactNumber.format(data.likeCount)}
                   </p>
                 </div>
-                <div className="rounded-3xl bg-black/20 p-4">
+                <div className="rounded-3xl border border-white/10 bg-black/20 p-5">
                   <p className="flex items-center gap-2 text-sm text-neutral-400">
                     <MessageCircle className="h-4 w-4 text-purple-300" />
                     Comments
@@ -223,12 +300,21 @@ export function LiveCounter({ username, shortcode }: LiveCounterProps) {
                 </div>
               </div>
 
-              <div className="mt-8 rounded-3xl border border-white/10 bg-black/20 p-5">
-                <div className="mb-3 flex items-center justify-between text-sm text-neutral-400">
-                  <span>Last {history.length || 1} polls</span>
+              <div className="mt-10 rounded-[2rem] border border-white/10 bg-black/20 p-5 sm:p-7">
+                <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="text-sm uppercase tracking-[0.25em] text-pink-300">
+                      View count history
+                    </p>
+                    <h2 className="mt-2 text-2xl font-semibold text-white">Live trend</h2>
+                  </div>
+                  <div className="text-sm text-neutral-400">
+                    <span>Last {history.length || 1} polls</span>
+                    <span className="mx-2 text-neutral-600">/</span>
                   {query.isFetching ? <span>Refreshing...</span> : <span>Stable</span>}
+                  </div>
                 </div>
-                <Sparkline values={history} />
+                <ViewsChart values={history} />
               </div>
             </div>
           </section>

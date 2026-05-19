@@ -377,7 +377,7 @@ function playCount(node: z.infer<typeof mediaNodeSchema>) {
 }
 
 function likeCount(node: z.infer<typeof mediaNodeSchema>) {
-  return node.edge_media_preview_like?.count ?? node.edge_liked_by?.count ?? 0;
+  return node.edge_media_preview_like?.count ?? node.edge_liked_by?.count ?? null;
 }
 
 function commentCount(node: z.infer<typeof mediaNodeSchema>) {
@@ -444,7 +444,7 @@ function mapClip(media: z.infer<typeof clipsMediaSchema>): Reel | null {
     thumbnailUrl,
     displayUrl: thumbnailUrl,
     playCount: media.play_count ?? media.view_count ?? 0,
-    likeCount: media.like_count ?? 0,
+    likeCount: media.like_count ?? null,
     commentCount: media.comment_count ?? 0,
     caption: media.caption?.text ?? "",
     takenAt: media.taken_at ?? null,

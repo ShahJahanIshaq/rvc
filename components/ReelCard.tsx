@@ -43,7 +43,7 @@ export function ReelCard({ username, reel }: ReelCardProps) {
       <div className="flex items-center justify-between px-5 py-4 text-sm text-neutral-400">
         <span className="inline-flex items-center gap-1.5">
           <Heart className="h-4 w-4 text-pink-300" />
-          {compactNumber.format(reel.likeCount)}
+          {reel.likeCount === null ? "Unavailable" : compactNumber.format(reel.likeCount)}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <MessageCircle className="h-4 w-4 text-purple-300" />

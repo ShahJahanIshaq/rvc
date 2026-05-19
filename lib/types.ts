@@ -12,7 +12,7 @@ export type Reel = {
   thumbnailUrl: string;
   displayUrl: string;
   playCount: number;
-  likeCount: number;
+  likeCount: number | null;
   commentCount: number;
   caption: string;
   takenAt: number | null;
@@ -28,7 +28,7 @@ export type ReelsResponse = {
 export type ReelStatsResponse = {
   reel: Reel;
   playCount: number;
-  likeCount: number;
+  likeCount: number | null;
   commentCount: number;
   fetchedAt: string;
 };
