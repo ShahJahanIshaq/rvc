@@ -228,9 +228,35 @@ async function fetchJsonWithCurl(
 
   args.push("-w", "\n__STATUS__:%{http_code}");
 
-  const { stdout } = await execFileAsync("curl", args, {
-    maxBuffer: 8 * 1024 * 1024,
-  });
+  let stdout: string;
+
+  try {
+    const result = await execFileAsync("curl", args, {
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    stdout = result.stdout;
+  } catch (error) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String(error.code)
+        : "unknown";
+
+    console.error("Instagram curl fallback failed", { code });
+
+    if (code === "ENOENT") {
+      throw new InstagramError(
+        "The production server does not have curl installed. Deploy with the included Dockerfile or install curl on the host.",
+        500,
+        "curl_missing",
+      );
+    }
+
+    throw new InstagramError(
+      "The production server could not complete the Instagram curl fallback. Check Railway logs.",
+      502,
+      "curl_failed",
+    );
+  }
 
   const marker = "\n__STATUS__:";
   const markerIndex = stdout.lastIndexOf(marker);
@@ -246,7 +272,15 @@ async function fetchJsonWithCurl(
     throw mapStatus(status);
   }
 
-  return JSON.parse(body) as unknown;
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    console.error("Instagram curl fallback returned non-JSON", {
+      status,
+      preview: body.slice(0, 120),
+    });
+    throw new InstagramError("Instagram returned a non-JSON response.", 502, "invalid_json");
+  }
 }
 
 async function fetchProfilePayload(username: string) {
