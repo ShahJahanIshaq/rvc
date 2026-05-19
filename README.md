@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Reel View Counter
+
+A simple Next.js app for tracking public Instagram reel view counts. Enter a username, choose a
+reel from the grid, and watch a smooth live counter refresh from the latest scraped public count.
 
 ## Getting Started
 
-First, run the development server:
+Install dependencies and run the dev server:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Instagram Scraping
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The app uses Instagram's public web profile endpoint from server-side API routes:
 
-## Learn More
+```txt
+https://i.instagram.com/api/v1/users/web_profile_info/?username=...
+```
 
-To learn more about Next.js, take a look at the following resources:
+Anonymous requests are unreliable because Instagram rate-limits and sometimes requires login.
+First try adding a logged-in Instagram `sessionid` cookie to `.env.local`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+cp .env.example .env.local
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Then set:
 
-## Deploy on Vercel
+```bash
+IG_SESSION_ID=your_instagram_sessionid_cookie
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+If Instagram still returns `429`, use the full logged-in browser cookie instead:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Open Instagram while logged in.
+2. Open DevTools, go to the Network tab, and reload `https://www.instagram.com/<username>/`.
+3. Click a request to `www.instagram.com` or `i.instagram.com`.
+4. Copy the full `Cookie` request header value.
+5. Put it in `.env.local`:
+
+```bash
+IG_COOKIE=csrftoken=...; ds_user_id=...; sessionid=...; rur=...
+```
+
+Restart `npm run dev` after changing environment variables.
+
+## Important Limits
+
+- Only public accounts can be read.
+- Instagram may return `401`, `403`, or `429` without a valid `IG_SESSION_ID` or `IG_COOKIE`.
+- Reel view counts update on Instagram's side every few minutes, not every second. This app polls
+  every 10 seconds and animates changes smoothly when the upstream count changes.
+- The scraper intentionally lives behind API routes so your Instagram session cookie never reaches
+  the browser.
+
+## Scripts
+
+```bash
+npm run dev
+npm run lint
+npm run build
+```
